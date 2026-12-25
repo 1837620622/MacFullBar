@@ -85,7 +85,7 @@ Settings and history live in `~/Library/Application Support/MacBatteryCharge`. "
 
 ## Uninstall
 
-If you installed the discharge helper, remove it first in Settings → Advanced. Then turn off "Open at login", choose "Quit Charge Limit" from the power button in the top-right corner, and drag Charge Limit from Applications to the Trash. To delete its records too, remove `~/Library/Application Support/MacBatteryCharge`. The system charge limit stays at the last value the app set; if System Settings has a charge limit option on your Mac, you can set it back to 100% there.
+If you installed the discharge helper, remove it first in Settings → Advanced. Then turn off "Open at login", choose "Quit Charge Limit" from the power button in the top-right corner, and drag Charge Limit from Applications to the Trash. To delete its records too, remove `~/Library/Application Support/MacBatteryCharge`. On normal quit, the app releases helper limits and restores the known previous native charge limit without overwriting later changes. Choose Restore system control in Settings → Advanced or the menu bar context menu to leave the app running without automatic writes; Resume charge management reenables your plan. A previous limit not recorded by older versions cannot be reconstructed; adjust it in System Settings.
 
 ## Building
 

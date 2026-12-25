@@ -57,6 +57,11 @@ final class AppModel: ObservableObject {
     /// 放电帮手的最新状态。nil 表示没装或连不上。
     @Published private(set) var helper: HelperStatus?
     @Published private(set) var helperBusy = false
+    @Published private(set) var systemControlPaused = false
+    @Published private(set) var restoringControl = false
+    private var quitting = false
+    private static let pausedKey = "systemChargeControlPaused"
+    private var controlsActive: Bool { !systemControlPaused && !restoringControl && !quitting }
     @Published private(set) var discharging = false
     /// 窗口真的看得见时为 true（没被盖住、没最小化）。看得见时每 2 秒读一次，动画也只在这时跑。
     @Published var windowVisible = false {
@@ -81,7 +86,6 @@ final class AppModel: ObservableObject {
     private var installWatch = InstallWatch()
     private var refreshing = false
     private var refreshStartedAt: Date?
-    private var writingSince = Date.distantPast
     private var forecastAt = Date.distantPast
     private var refreshAgain = false
     private var writingLimit = false
@@ -140,6 +144,7 @@ final class AppModel: ObservableObject {
             tips = HabitTips.items(journal: journal)
             journalPrevious = history.samples.last
         }
+        systemControlPaused = !preview && UserDefaults.standard.bool(forKey: Self.pausedKey)
         recompute()
         noteUpdateIfAny(usedBefore: loaded.guideSeen)
     }
@@ -164,21 +169,21 @@ final class AppModel: ObservableObject {
     var currentIndex: Int? { schedule.index(at: minute) }
     /// 系统上限和这一段的计划不一致。分两种：正在改（短暂），和改失败（要提示）。
     var systemLimitMismatch: Bool {
-        guard let value = reading?.chargeLimit.value else { return false }
+        guard controlsActive, let value = reading?.chargeLimit.value else { return false }
         return value != nativeTarget
     }
 
     /// 上一次写上限失败了，而且还没有到可以重试的时候。
     var limitWriteFailed: Bool {
-        guard let failed = failedWrite, failed.limit == nativeTarget else { return false }
+        guard controlsActive, let failed = failedWrite, failed.limit == nativeTarget else { return false }
         return Date().timeIntervalSince(failed.at) < 300
     }
 
     /// 主窗口里的提醒：充电器跟不上、充得慢、高于上限只停充这类，窗口别处没说的。最多两条。
     var notices: [AdviceItem] {
         Advice.notices(battery: battery, memory: reading?.memory ?? MemorySnapshot(),
-                       limit: reading?.chargeLimit.isSupported == true || helperUsable ? decision.limit : nil,
-                       heatActive: heatActive, discharging: discharging)
+                       limit: controlsActive && (reading?.chargeLimit.isSupported == true || helperUsable) ? decision.limit : nil,
+                       heatActive: controlsActive && heatActive, discharging: discharging)
     }
 
     /// 顶上那一排小读数：健康、循环、温度。
@@ -215,6 +220,7 @@ final class AppModel: ObservableObject {
 
     /// 现在这套模式实际要的上限和原因。
     var modeDescription: String {
+        if !controlsActive { return T("由 macOS 管理充电") }
         let outage = outageDeadline != nil
         switch settings.mode {
         case .smart:
@@ -252,6 +258,7 @@ final class AppModel: ObservableObject {
         }
         timer = makeTimer()
         updateTimer = makeUpdateTimer()
+        if systemControlPaused { restoreSystemControl() }
     }
 
     /// 启动十秒后开始：每 5 秒看一眼「应用程序」里装好的版本（你手动装上以后，旧版本会自己重新打开）；每小时看一眼要不要查新版本。
@@ -327,7 +334,7 @@ final class AppModel: ObservableObject {
         }
 
         // 断电前放开只属于固定模式。智能模式自己算备电时间，不在这里另起一套，也就不会发错通知。
-        if settings.mode == .fixed, let deadline = deadlineNow, external, deadlineLift == nil, let percent = battery.percent,
+        if controlsActive, settings.mode == .fixed, let deadline = deadlineNow, external, deadlineLift == nil, let percent = battery.percent,
            let plan = ChargePlanner.plan(schedule: schedule, minute: minute, percent: percent,
                                          deadline: deadline, target: settings.unplugTarget,
                                          rate: learnedRate), plan.liftNow {
@@ -345,12 +352,12 @@ final class AppModel: ObservableObject {
         recompute()
         updateDischarge()
         recomputeForecast()
-        if decision.reason == .heat && !previousHeat {
+        if controlsActive && decision.reason == .heat && !previousHeat {
             notify("heat", T("电池偏热，先停在 80%"), T("降到 33°C 以下再按时间表继续。"))
         }
 
         let flow = battery.flow
-        if lastFlow == .charging && flow == .plugged, let percent = battery.percent, percent >= decision.limit - 1 {
+        if controlsActive && lastFlow == .charging && flow == .plugged, let percent = battery.percent, percent >= decision.limit - 1 {
             notify("limit", T("已停在 %@%", ["\(percent)"]), T("电源直接供电，电池不再往上充。"))
         }
         lastFlow = flow
@@ -366,6 +373,12 @@ final class AppModel: ObservableObject {
     }
 
     private func recompute() {
+        guard controlsActive else {
+            smartDecision = nil
+            let actual = reading?.chargeLimit.value ?? 100
+            decision = LimitDecision(limit: actual, reason: .gap, scheduled: actual)
+            return
+        }
         switch settings.mode {
         case .smart:
             let input = SmartInput(percent: battery.percent, external: battery.externalConnected || adapterCut,
@@ -425,12 +438,11 @@ final class AppModel: ObservableObject {
     /// 换段、临时充满、提前放开、过热保护都在这里写给系统。不要密码。
     /// 系统设置里被改过也会改回时间表的值。
     private func autoApplyLimit() {
-        guard !preview, nativeChoicesLoaded, let current = reading?.chargeLimit.value, current != nativeTarget else { return }
-        if writingLimit, Date().timeIntervalSince(writingSince) < 30 { return }
+        guard !preview, controlsActive, nativeChoicesLoaded, let current = reading?.chargeLimit.value, current != nativeTarget else { return }
+        if writingLimit { return }
         let limit = nativeTarget
         if let failed = failedWrite, failed.limit == limit, Date().timeIntervalSince(failed.at) < 300 { return }
         writingLimit = true
-        writingSince = Date()
         Task {
             let error = await Task.detached { ChargeBridge.write(limit) }.value
             writingLimit = false
@@ -500,7 +512,7 @@ final class AppModel: ObservableObject {
     /// 这一台的充电上限现在谁都管不了：系统那边没有接口，帮手也说自己不碰。
     /// 这时候不能装作在护电池，界面要直说。
     var limitUnenforceable: Bool {
-        guard !preview, battery.present else { return false }
+        guard !preview, controlsActive, battery.present else { return false }
         guard reading?.chargeLimit.isSupported != true else { return false }
         if helperHandlesLimit { return false }
         guard let helper else { return false }
@@ -509,7 +521,7 @@ final class AppModel: ObservableObject {
 
     /// 系统在这台 Mac 上设不了充电上限，又没装帮手：上限现在没在生效，要说清楚、给一个装帮手的按钮。
     var limitNeedsHelper: Bool {
-        guard !preview, battery.present, helper == nil, case .unsupported = reading?.chargeLimit else { return false }
+        guard !preview, controlsActive, battery.present, helper == nil, case .unsupported = reading?.chargeLimit else { return false }
         return true
     }
 
@@ -530,7 +542,7 @@ final class AppModel: ObservableObject {
 
     private func updateDischarge() {
         // 只有固定模式能主动放电。智能模式的承诺是「随时有电」，一边接电源一边掉电和它冲突。
-        guard settings.mode.allowsDischarge else {
+        guard controlsActive, settings.mode.allowsDischarge else {
             if discharging { discharging = false }
             return
         }
@@ -559,7 +571,7 @@ final class AppModel: ObservableObject {
     }
 
     private func syncHelper() {
-        guard !preview, !syncingHelper, let current = helper else { return }
+        guard !preview, controlsActive, !helperBusy, !syncingHelper, let current = helper else { return }
         // 旧版本的帮手只继续管充电上限；放电和低电量要等重新安装（新版本的安全规则才有）。
         let outdated = helperOutdated
         let wantedLimit = helperHandlesLimit ? decision.limit : nil
@@ -586,7 +598,7 @@ final class AppModel: ObservableObject {
     }
 
     func installHelper() {
-        guard !helperBusy, !preview else { return }
+        guard !helperBusy, !preview, controlsActive else { return }
         helperBusy = true
         Task {
             let result = await Task.detached { HelperInstaller.install(version: Installation.version) }.value
@@ -629,17 +641,110 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 退出时要把电源接回来。有帮手才需要等它。
-    var needsHelperRelease: Bool { !preview && helper != nil }
+    /// Only a fully started instance may release system control on exit.
+    var needsControlRelease: Bool { !preview && timer != nil }
 
-    /// 程序退出时：电源接回来，充电上限不动。在后台做，调用的人最多等一秒多；帮手卡住也照样退出，
-    /// 它的租约到期会自己接回电源。绝不在主线程上等它。
-    func releaseHelperForQuit() async {
-        let request = HelperRequest(cmd: .apply, limit: lastSentLimit, dischargeTo: nil,
-                                    lowPower: lastSentLowPower == true ? false : nil)
-        let status = await Task.detached(priority: .userInitiated) { HelperClient.send(request, timeout: 1) }.value
-        // 帮手回了话，我们开的低电量模式就已经关掉，记录也清掉。没回话就留着，下次启动再关。
-        if status != nil { lastSentLowPower = nil }
+    private func waitForControlWrites() async -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while writingLimit || syncingHelper || helperBusy {
+            if Date() >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+
+    private func releaseControls() async -> Bool {
+        guard await waitForControlWrites() else {
+            fail(T("恢复尚未完成，请重试。"))
+            return false
+        }
+        let hasHelper = helper != nil || HelperInstaller.isInstalled
+            || FileManager.default.fileExists(atPath: HelperInfo.socketPath)
+        var helperOK = true
+        if hasHelper {
+            let status = await Task.detached(priority: .userInitiated) {
+                HelperClient.send(HelperRequest(cmd: .reset), timeout: 2)
+            }.value
+            if let status {
+                helper = status
+                helperOK = status.limit == nil && status.dischargeTo == nil
+                    && status.adapterEnabled != false && status.chargingEnabled != false
+                    && status.error == nil
+                if helperOK {
+                    adapterMayBeCut = false
+                    lastSentLimit = nil
+                    lastSentLowPower = nil
+                }
+            } else {
+                helperOK = false
+            }
+        }
+        let nativeError = await Task.detached(priority: .userInitiated) { ChargeBridge.restore() }.value
+        discharging = false
+        if let nativeError {
+            fail(T("恢复系统控制失败：%@", ["\(nativeError)"]))
+            return false
+        }
+        guard helperOK else {
+            fail(T("放电帮手尚未确认恢复，请重试。"))
+            return false
+        }
+        return true
+    }
+
+    /// Pause automatic writes before releasing limits, including in-flight helper calls.
+    func restoreSystemControl() {
+        guard !preview, !restoringControl, !quitting else { return }
+        systemControlPaused = true
+        UserDefaults.standard.set(true, forKey: Self.pausedKey)
+        restoringControl = true
+        topUpUntil = nil
+        deadlineLift = nil
+        recompute()
+        onStatusChange?()
+        Task {
+            let ok = await releaseControls()
+            restoringControl = false
+            if ok { message = Message(tone: .success, text: T("已交还系统控制，可以在系统设置中调整充电上限。")) }
+            refresh()
+        }
+    }
+
+    func resumeChargeControl() {
+        guard !preview, systemControlPaused, !restoringControl, !quitting else { return }
+        systemControlPaused = false
+        UserDefaults.standard.set(false, forKey: Self.pausedKey)
+        failedWrite = nil
+        lastHelperSend = .distantPast
+        refresh()
+    }
+
+    func cancelQuitAfterRestoreTimeout() {
+        systemControlPaused = true
+        UserDefaults.standard.set(true, forKey: Self.pausedKey)
+        quitting = false
+        fail(T("恢复尚未完成，请重试。"))
+    }
+
+    func releaseControlForQuit() async -> Bool {
+        quitting = true
+        let deadline = Date().addingTimeInterval(5)
+        while restoringControl {
+            if Date() >= deadline {
+                quitting = false
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        restoringControl = true
+        let ok = await releaseControls()
+        restoringControl = false
+        if !ok {
+            systemControlPaused = true
+            UserDefaults.standard.set(true, forKey: Self.pausedKey)
+            quitting = false
+        }
+        return ok
     }
 
     // MARK: 预测
@@ -648,7 +753,7 @@ final class AppModel: ObservableObject {
     private func recomputeForecast(force: Bool = false) {
         if !force, Date().timeIntervalSince(forecastAt) < 30 { return }
         forecastAt = Date()
-        guard battery.present, let percent = battery.percent else {
+        guard controlsActive, battery.present, let percent = battery.percent else {
             if !forecast.isEmpty { forecast = [] }
             return
         }
@@ -808,7 +913,7 @@ final class AppModel: ObservableObject {
     var topUpActive: Bool { topUpUntil != nil }
 
     /// 一直充满本来就是 100%，不需要临时充满。
-    var topUpAvailable: Bool { battery.present && settings.mode != .full }
+    var topUpAvailable: Bool { controlsActive && battery.present && settings.mode != .full }
 
     func toggleTopUp() {
         guard topUpAvailable || topUpUntil != nil else { return }
@@ -832,7 +937,7 @@ final class AppModel: ObservableObject {
 
     /// 平时上限自动写，不用点。这里给一个「马上写一次」，不要密码。
     func applyNow() {
-        guard !preview else { return }
+        guard !preview, controlsActive else { return }
         if let error = scheduleError {
             fail(T("%@。改好之后再应用。", ["\(error.message)"]))
             return
@@ -1062,6 +1167,10 @@ final class AppModel: ObservableObject {
     /// 菜单栏上显示实际生效的上限。写失败了就显示系统现在的值，不能拿目标值糊过去。
     var menuTop: String {
         guard battery.present else { return "—" }
+        if !controlsActive {
+            if let actual = reading?.chargeLimit.value { return "\(actual)%" }
+            return "—"
+        }
         if limitWriteFailed, let actual = reading?.chargeLimit.value { return "\(actual)%" }
         return "\(decision.limit)%"
     }
@@ -1096,6 +1205,7 @@ final class AppModel: ObservableObject {
     }
 
     var limitLine: String {
+        if !controlsActive { return T("由 macOS 管理充电") }
         var text = T("停在 %@%", ["\(decision.limit)"])
         switch decision.reason {
         case .schedule, .gap:
@@ -1123,7 +1233,7 @@ final class AppModel: ObservableObject {
 
     var tonight: Tonight? {
         let battery = battery
-        guard battery.present, let percent = battery.percent, let deadline = departureTime else { return nil }
+        guard controlsActive, battery.present, let percent = battery.percent, let deadline = departureTime else { return nil }
         let plan: ChargePlan?
         switch settings.mode {
         case .smart:
@@ -1167,7 +1277,7 @@ final class AppModel: ObservableObject {
     }
 
     private func notify(_ id: String, _ title: String, _ body: String) {
-        guard settings.notifications, !preview else { return }
+        guard controlsActive, settings.notifications, !preview else { return }
         Notifier.post(id: id, title: title, body: body)
     }
 

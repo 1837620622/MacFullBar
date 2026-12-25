@@ -72,18 +72,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return true
     }
 
-    /// 退出前要把电源接回来。这一步交给帮手，不在主线程上等：帮手卡住时，界面不能跟着卡死，
-    /// 最多等 1.5 秒就照样退出，帮手的租约到期会自己接回电源。
+    /// Restore both the native limit and the privileged helper before normal termination.
+    /// An unconfirmed restore cancels quitting rather than falsely claiming it succeeded.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard model.needsHelperRelease else { return .terminateNow }
+        guard model.needsControlRelease else { return .terminateNow }
         let once = ReplyOnce()
         Task { @MainActor in
-            await model.releaseHelperForQuit()
-            once.run { NSApp.reply(toApplicationShouldTerminate: true) }
+            let ok = await model.releaseControlForQuit()
+            once.run {
+                if !ok { self.showPopover() }
+                NSApp.reply(toApplicationShouldTerminate: ok)
+            }
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1500))
-            once.run { NSApp.reply(toApplicationShouldTerminate: true) }
+            try? await Task.sleep(for: .seconds(12))
+            once.run {
+                self.model.cancelQuitAfterRestoreTimeout()
+                self.showPopover()
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
         }
         return .terminateLater
     }
@@ -153,6 +160,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         topUp.isEnabled = model.topUpAvailable
         let apply = menu.addItem(withTitle: T("立即应用"), action: #selector(applyFromMenu), keyEquivalent: "")
         apply.target = self
+        apply.isEnabled = !model.systemControlPaused && !model.restoringControl
+        let restore = menu.addItem(withTitle: T("恢复系统控制"), action: #selector(restoreControl), keyEquivalent: "")
+        restore.target = self
+        restore.isEnabled = !model.restoringControl
+        if model.systemControlPaused {
+            let resume = menu.addItem(withTitle: T("重新启用充电管理"), action: #selector(resumeControl), keyEquivalent: "")
+            resume.target = self
+            resume.isEnabled = !model.restoringControl
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: T("关于充电上限"), action: #selector(showAbout), keyEquivalent: "").target = self
         let restart = menu.addItem(withTitle: T("重新打开充电上限"), action: #selector(restartApp), keyEquivalent: "")
@@ -167,6 +183,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func restartApp() { model.restartApp() }
     @objc private func toggleTopUp() { model.toggleTopUp() }
     @objc private func applyFromMenu() { model.applyNow() }
+    @objc private func restoreControl() { model.restoreSystemControl(); showPopover() }
+    @objc private func resumeControl() { model.resumeChargeControl(); showPopover() }
 
     /// 系统自带的“关于”面板，写上作者和项目地址。
     @objc private func showAbout() {

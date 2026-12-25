@@ -87,22 +87,66 @@ enum ChargeLimitState: Equatable, Sendable {
 enum ChargeBridge {
     static let queue = DispatchQueue(label: "com.macbatterycharge.charge", qos: .userInitiated)
 
-    static func read() -> ChargeLimitState {
-        queue.sync {
-            var error: NSString?
-            guard MBCChargeSupported(&error) else { return .unsupported(error as String? ?? T("这台 Mac 不支持系统充电上限")) }
-            var limit = 0
-            guard MBCChargeGetLimit(&limit, &error) else { return .unsupported(error as String? ?? T("读不到充电上限")) }
-            return .current(limit)
+    private static let claimKey = "nativeChargeLimitClaim"
+
+    private static func readUnlocked() -> ChargeLimitState {
+        var error: NSString?
+        guard MBCChargeSupported(&error) else { return .unsupported(error as String? ?? T("这台 Mac 不支持系统充电上限")) }
+        var limit = 0
+        guard MBCChargeGetLimit(&limit, &error) else { return .unsupported(error as String? ?? T("读不到充电上限")) }
+        return .current(limit)
+    }
+
+    static func read() -> ChargeLimitState { queue.sync { readUnlocked() } }
+
+    private static func writeUnlocked(_ limit: Int) -> String? {
+        var error: NSString?
+        guard MBCChargeSupported(&error) else { return error as String? ?? T("这台 Mac 不支持系统充电上限") }
+        if MBCChargeSetLimit(limit, &error) { return nil }
+        return error as String? ?? T("设置充电上限失败")
+    }
+
+    private static func loadClaim() -> NativeChargeClaim? {
+        guard let data = UserDefaults.standard.data(forKey: claimKey) else { return nil }
+        return try? JSONDecoder().decode(NativeChargeClaim.self, from: data)
+    }
+
+    private static func storeClaim(_ claim: NativeChargeClaim?) {
+        if let claim, let data = try? JSONEncoder().encode(claim) {
+            UserDefaults.standard.set(data, forKey: claimKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: claimKey)
         }
     }
 
+    // Capture the actual native limit immediately before the app writes it, on the same queue.
+    // Retain the claim even if a write reports an error: it might have partially succeeded.
     static func write(_ limit: Int) -> String? {
         queue.sync {
-            var error: NSString?
-            guard MBCChargeSupported(&error) else { return error as String? ?? T("这台 Mac 不支持系统充电上限") }
-            if MBCChargeSetLimit(limit, &error) { return nil }
-            return error as String? ?? T("设置充电上限失败")
+            guard let current = readUnlocked().value else { return T("读不到充电上限") }
+            guard current != limit else { return nil }
+            let previous = loadClaim()
+            storeClaim(NativeChargeClaim.acquiring(current: current, target: limit, previous: previous))
+            if let error = writeUnlocked(limit) {
+                if readUnlocked().value == current { storeClaim(previous) }
+                return error
+            }
+            return nil
+        }
+    }
+
+    // No known ownership (including upgrades from old versions): leave the native limit alone.
+    // Never overwrite a limit the user or macOS changed after our last write.
+    static func restore() -> String? {
+        queue.sync {
+            guard let claim = loadClaim() else { return nil }
+            guard let current = readUnlocked().value else { return T("读不到充电上限") }
+            if let target = claim.restoreTarget(current: current) {
+                if let error = writeUnlocked(target) { return error }
+                guard readUnlocked().value == target else { return T("尚未确认系统充电设置已恢复") }
+            }
+            storeClaim(nil)
+            return nil
         }
     }
 

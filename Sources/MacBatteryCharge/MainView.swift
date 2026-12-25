@@ -90,7 +90,7 @@ struct RootView: View {
                     .disabled(model.helperBusy)
             }
             // 用 DMG 覆盖安装后帮手还是旧的：放电和低电量模式停了，要在这里说，不能只藏在设置里。
-            if model.helperOutdated && model.helperInstallable {
+            if !model.systemControlPaused && model.helperOutdated && model.helperInstallable {
                 MessageLine(message: AppModel.Message(tone: .info, text: T("放电帮手是旧版本：放电和低电量模式要重新安装一次。充电上限不受影响。")),
                             action: (title: T("安装放电帮手"), run: { model.installHelper() }))
                     .disabled(model.helperBusy)
@@ -114,14 +114,22 @@ struct RootView: View {
             tonightCard
                 .animation(Motion.standard, value: model.tonight)
             curve(fillsHeight: fillsHeight)
-            ChoiceBar(options: ChargeMode.allCases, title: { $0.title }, selection: modeBinding)
-            Text(model.settings.mode.tagline)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            modePanel
-            // 一直充满本来就是 100%，临时充满没有用，也就不放这一行。
-            if model.settings.mode != .full {
-                footer
+            if model.systemControlPaused || model.restoringControl {
+                Text(T("由 macOS 管理充电"))
+                    .font(.callout.weight(.semibold))
+                Button(T("重新启用充电管理")) { model.resumeChargeControl() }
+                    .disabled(model.restoringControl)
+                Button(T("恢复系统控制")) { model.restoreSystemControl() }
+                    .disabled(model.restoringControl)
+            } else {
+                ChoiceBar(options: ChargeMode.allCases, title: { $0.title }, selection: modeBinding)
+                Text(model.settings.mode.tagline)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                modePanel
+                if model.settings.mode != .full {
+                    footer
+                }
             }
         }
         .padding(.horizontal, 18)
