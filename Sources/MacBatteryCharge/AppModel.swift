@@ -84,6 +84,8 @@ final class AppModel: ObservableObject {
     private var updateTimer: Task<Void, Never>?
     /// 「应用程序」里装好的新版本：连续两次看到同一份，才说明拷贝完了，再重新打开。
     private var installWatch = InstallWatch()
+    private var pendingRelaunchURL: URL?
+    private var automaticRelaunchBlocked = false
     private var refreshing = false
     private var refreshStartedAt: Date?
     private var forecastAt = Date.distantPast
@@ -667,9 +669,7 @@ final class AppModel: ObservableObject {
             }.value
             if let status {
                 helper = status
-                helperOK = status.limit == nil && status.dischargeTo == nil
-                    && status.adapterEnabled != false && status.chargingEnabled != false
-                    && status.error == nil
+                helperOK = status.controlsReleased
                 if helperOK {
                     adapterMayBeCut = false
                     lastSentLimit = nil
@@ -732,6 +732,7 @@ final class AppModel: ObservableObject {
         while restoringControl {
             if Date() >= deadline {
                 quitting = false
+                fail(T("恢复尚未完成，请重试。"))
                 return false
             }
             try? await Task.sleep(for: .milliseconds(50))
@@ -1019,6 +1020,7 @@ final class AppModel: ObservableObject {
     /// 「应用程序」里的版本比正在跑的新，就等它拷贝完（见 InstallWatch），然后重新打开它、退出自己。
     /// 从磁盘映像里直接跑的旧版本也一样：只要「应用程序」里有更新的，就换成那个。
     private func watchInstalledVersion() {
+        guard !automaticRelaunchBlocked, !restoringControl, !quitting, pendingRelaunchURL == nil else { return }
         var newer: String?
         if !preview, Installation.isBundle, let installed = Installation.installedVersion(),
            AppVersion.isNewer(installed, than: Installation.version) {
@@ -1028,8 +1030,7 @@ final class AppModel: ObservableObject {
         guard installWatch.observe(fingerprint), let version = newer else { return }
         // 你刚装完新版本，人就在电脑前：带着窗口打开，顶上会说「已经更新到」，一眼看得到换好了。
         update = .relaunching(version)
-        Installation.relaunchAfterExit(background: false)
-        NSApp.terminate(nil)
+        requestRelaunch(at: Installation.applicationsURL)
     }
 
     func dismissMessage() { message = nil }
@@ -1058,12 +1059,31 @@ final class AppModel: ObservableObject {
     /// 从 .app 里跑才能重新打开；命令行直接跑的二进制没有可以 open 的东西，只能退出。
     var canRestart: Bool { !preview && Installation.isBundle }
 
+    /// Schedule a relaunch only once the normal termination has been approved.
+    private func requestRelaunch(at url: URL) {
+        guard pendingRelaunchURL == nil, !quitting, !restoringControl else { return }
+        pendingRelaunchURL = url
+        NSApp.terminate(nil)
+    }
+
+    func cancelPendingRelaunch() {
+        guard pendingRelaunchURL != nil else { return }
+        pendingRelaunchURL = nil
+        automaticRelaunchBlocked = true
+        update = .failed(T("恢复尚未完成，请重试。"))
+    }
+
+    func finishPendingRelaunch() {
+        guard let url = pendingRelaunchURL else { return }
+        pendingRelaunchURL = nil
+        Installation.relaunchAfterExit(background: false, at: url)
+    }
+
     /// 重新打开：先存好设置，退出以后再把同一份打开（从哪里打开的就打开哪一份），带着窗口。
     func restartApp() {
         guard canRestart else { return }
         saveNow()
-        Installation.relaunchAfterExit(background: false, at: Installation.bundleURL)
-        NSApp.terminate(nil)
+        requestRelaunch(at: Installation.bundleURL)
     }
 
     /// 退出：和菜单里的「退出」一样，退出前把电源接回来、把记录写下来。
@@ -1083,8 +1103,7 @@ final class AppModel: ObservableObject {
             moving = false
             switch result {
             case .success:
-                Installation.relaunchAfterExit(background: false)
-                NSApp.terminate(nil)
+                requestRelaunch(at: Installation.applicationsURL)
             case .failure(let error):
                 if error != .cancelled { fail(T("没有放进“应用程序”：%@", ["\(error.message)"])) }
             }

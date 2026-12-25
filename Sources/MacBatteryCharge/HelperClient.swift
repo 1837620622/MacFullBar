@@ -144,6 +144,9 @@ enum HelperInstaller {
         if status?.adapterEnabled == false {
             return .failed(T("帮手没有把电源接回来。请重启这台 Mac 之后再卸载。"))
         }
+        if let status, !status.controlsReleased {
+            return .failed(T("放电帮手尚未确认恢复，请重试。"))
+        }
         // 帮手没有响应，但上次看到电源是断开的：现在是什么状态不知道，就不删。
         if status == nil, adapterMayBeCut {
             return .failed(T("帮手现在没有响应，而上次看到电源是断开的。请重启这台 Mac 之后再卸载。"))
