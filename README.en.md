@@ -1,8 +1,10 @@
-# Charge Limit
+# MacFullBar · Charge Limit
 
 A small macOS menu bar app that keeps your MacBook's battery around 80% most of the time, then fills it up before you usually unplug. Works on Apple silicon and Intel. Free and open source.
 
 English · [繁體中文](README.zh-Hant.md) · [简体中文](README.md)
+
+**[Version 3.3.3](https://github.com/1837620622/MacFullBar/releases/tag/v3.3.3)** · [Download](#download) · [Restore system control](#restore-system-control) · [Changelog](CHANGELOG.md)
 
 <p align="center">
   <img src="docs/images/main-smart-en.png" height="460" alt="Main window in Smart mode">
@@ -11,16 +13,20 @@ English · [繁體中文](README.zh-Hant.md) · [简体中文](README.md)
 
 ## Why
 
-Lithium batteries wear fastest when they sit at 100%, and faster still when they're warm and full. Plenty of MacBooks spend most of the day plugged in at 100%. macOS's Optimized Battery Charging holds back the last stretch too, but the system decides when and for how long, and you can't change it.
+Lithium batteries wear fastest when they sit at 100%, and faster still when they're warm and full. Plenty of MacBooks spend most of the day plugged in at 100%. macOS Optimized Battery Charging can delay the final part of a charge. On Apple silicon Macs with macOS 26.4 or later, you can also set a native charge limit between 80% and 100% in System Settings ([Apple Support](https://support.apple.com/102338)). If all you need is a fixed limit, the built-in feature may be enough.
 
 This app does one thing: hold the battery at a level you choose, and top it up shortly before you usually head out.
 
 ## Download
 
-Get the latest build from [Releases](https://github.com/1837620622/MacFullBar/releases) and pick the one for your chip:
+The current stable release is **v3.3.3**. Get it from [Latest release](https://github.com/1837620622/MacFullBar/releases/latest) or choose your chip as shown in About This Mac:
 
-- Apple silicon: `MacFullBar-<version>-arm64.dmg` or `.pkg`
-- Intel: `MacFullBar-<version>-intel.dmg` or `.pkg`
+| Chip | DMG | PKG |
+| --- | --- | --- |
+| Apple silicon (arm64) | [DMG](https://github.com/1837620622/MacFullBar/releases/download/v3.3.3/MacFullBar-3.3.3-arm64.dmg) | [PKG](https://github.com/1837620622/MacFullBar/releases/download/v3.3.3/MacFullBar-3.3.3-arm64.pkg) |
+| Intel (x86_64) | [DMG](https://github.com/1837620622/MacFullBar/releases/download/v3.3.3/MacFullBar-3.3.3-intel.dmg) | [PKG](https://github.com/1837620622/MacFullBar/releases/download/v3.3.3/MacFullBar-3.3.3-intel.pkg) |
+
+Only the newest installers are distributed. Previous release notes and source code remain available. Installing over an existing copy keeps its settings, history, app identity, installation location and data directory.
 
 Open the DMG and drag Charge Limit into Applications, or double-click the PKG and follow along. Needs macOS 13 or later.
 
@@ -56,17 +62,23 @@ If your power goes off on weekday nights (common in some dorms), open Settings �
 
 To save power during the cut, tick "Keep Low Power Mode during power cuts". The app turns on macOS Low Power Mode during the cut and turns it off when power returns. It's off by default. It only turns off what it turned on: if you had already switched Low Power Mode on yourself, it leaves it be, and if the Mac restarted in the middle of the cut, it still turns it off afterwards. This needs the discharge helper.
 
+## Restore system control
+
+To let macOS manage charging, choose **Restore system control** in Settings → Advanced or from the menu bar context menu. The app can still show battery readings, but stops automatic limit writes and discharge commands. This choice persists across launches.
+
+Restoration releases the discharge helper's limits and restores a known previous native charge limit only when the app can confirm it changed that limit. Later changes made by you or macOS are left alone. Choose **Resume charge management** to use your existing plan again. Normal quit also restores control; if restoration cannot be confirmed, the app reports the problem instead of forcing a quit. An earlier limit not recorded by an old version cannot be reconstructed; use System Settings → Battery on supported Macs.
+
 ## Discharge helper (optional)
 
 macOS's charge limit can only stop charging. It can't drain the battery. If the battery is at 90% and you set the limit to 80%, it just sits at 90% until you use it down.
 
 The discharge helper is a small program that runs as root. It can disconnect the power adapter for a while so the Mac runs on battery, then reconnect it once the battery reaches the limit. It also handles Low Power Mode during power cuts, and on Macs where macOS can't set a limit (Intel, for example) it's what stops charging.
 
-Install it from Settings → Advanced. macOS asks for your administrator password once; the password never passes through this app. It only discharges during blocks of your Fixed schedule where you turned on "Discharging", and only when the battery is at least 3% above the limit, above 20%, and the temperature can be read. Click "No discharge today" to skip a day. It doesn't discharge while the Mac is asleep, and if the app quits or goes quiet for two minutes, the helper reconnects power on its own. You can remove it from the same place; it reconnects power before it goes.
+Install it from Settings → Advanced. macOS asks for your administrator password once; the password never passes through this app. It only discharges during blocks of your Fixed schedule where you turned on "Discharging", and only when the battery is at least 3% above the limit, above 20%, and the temperature can be read. Click "No discharge today" to skip a day. It doesn't discharge while the Mac is asleep, and if the app quits or goes quiet for two minutes, the helper reconnects power on its own. You can uninstall it from the same place. Removal requires confirmation that the helper has released its power, charging and discharging controls. If an installed helper is unresponsive or restoration fails, the app refuses to remove it until the issue is resolved.
 
 ## Updates
 
-About every six hours the app checks whether there's a new version (you can turn this off in Settings). When there is one, a banner appears at the top of the window. "Download New Version" opens the installer for your chip in your browser, and you install it yourself. The PKG opens the app when it's done. If the old version is still running, it quits within about fifteen seconds and reopens the new one with its window showing and an "Updated to" note at the top. Your settings and history stay.
+About every six hours the app checks whether there's a new version (you can turn this off in Settings). When there is one, a banner appears at the top of the window. "Download New Version" opens the installer for your chip in your browser, and you install it yourself. The PKG opens the app when it's done. If the running version supports automatic relaunch, it attempts to quit normally and open the new version, keeping settings and history. Starting with v3.3.3, charging control must be released before a relaunch is allowed; a failed restoration does not force the old process to quit.
 
 If you install over the old version with the DMG, the discharge helper stays on the old version. The window tells you, and one click on "Install discharge helper" fixes it. The PKG replaces it for you.
 
@@ -81,11 +93,12 @@ Settings and history live in `~/Library/Application Support/MacBatteryCharge`. "
 - Topping up ahead of time is an estimate. If you unplug earlier than usual, or charging is slower than usual (a smaller charger, say), it may not be full in time. When the battery is too hot it only goes to 80%.
 - Apple's own charge limit isn't exact. It can be a few percent off and occasionally charges to 100%. The app can't change that.
 - On a few Macs with newer firmware, macOS won't let anyone change the limit and the discharge helper can't either. The window says so plainly instead of pretending to work.
+- The v3.3.3 GitHub Actions build passed 168 logic tests, packaging checks for all four installers, and the menu bar, normal quit and performance self-tests. This is not a physical battery-control test on every Mac, including hardware running macOS 27.3. See the [hardware test checklist](docs/真机测试.md) (Chinese).
 - It hasn't been tested on every Mac. If something goes wrong, use Settings → About → "Report an issue". It opens a new GitHub issue with the version, macOS version and recent log lines filled in (your home folder replaced with `~`), so you can read it before you send it.
 
 ## Uninstall
 
-If you installed the discharge helper, remove it first in Settings → Advanced. Then turn off "Open at login", choose "Quit Charge Limit" from the power button in the top-right corner, and drag Charge Limit from Applications to the Trash. To delete its records too, remove `~/Library/Application Support/MacBatteryCharge`. On normal quit, the app releases helper limits and restores the known previous native charge limit without overwriting later changes. Choose Restore system control in Settings → Advanced or the menu bar context menu to leave the app running without automatic writes; Resume charge management reenables your plan. A previous limit not recorded by older versions cannot be reconstructed; adjust it in System Settings.
+If you installed the discharge helper, remove it first in Settings → Advanced. Then turn off "Open at login", choose "Quit Charge Limit" from the power button in the top-right corner, and drag Charge Limit from Applications to the Trash. To delete its records too, remove `~/Library/Application Support/MacBatteryCharge`. If helper removal or normal quit reports incomplete restoration, resolve the reported issue and retry instead of manually killing the process or removing the helper. To keep the app installed while pausing charge management, see [Restore system control](#restore-system-control).
 
 ## Building
 
