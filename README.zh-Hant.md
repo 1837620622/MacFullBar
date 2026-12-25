@@ -19,8 +19,8 @@
 
 到 [Releases](https://github.com/1837620622/MacFullBar/releases) 下載最新版，按晶片選：
 
-- Apple 晶片：`MacBatteryCharge-<版本>-arm64.dmg` 或 `.pkg`
-- Intel：`MacBatteryCharge-<版本>-intel.dmg` 或 `.pkg`
+- Apple 晶片：`MacFullBar-<版本>-arm64.dmg` 或 `.pkg`
+- Intel：`MacFullBar-<版本>-intel.dmg` 或 `.pkg`
 
 DMG 打開後把「充電上限」拖進「應用程式」；PKG 點兩下，跟著提示裝就好。需要 macOS 13 或更新的系統。
 
@@ -85,7 +85,7 @@ macOS 的充電上限只會「不再往上充」，不會「放掉一點」。�
 
 ## 解除安裝
 
-裝過放電幫手的話，先在「設定 → 進階」裡解除安裝它。再關掉「登入時開啟」，點右上角電源按鈕裡的「結束充電上限」，把「充電上限」從「應用程式」拖到垃圾桶。想連紀錄一起刪，刪掉 `~/Library/Application Support/MacBatteryCharge`。系統的充電上限會留在最後一次設定的值，系統設定裡有「充電上限」的話，可以在那裡改回 100%。
+裝過放電幫手的話，先在「設定 → 進階」裡解除安裝它。再關掉「登入時開啟」，點右上角電源按鈕裡的「結束充電上限」，把「充電上限」從「應用程式」拖到垃圾桶。想連紀錄一起刪，刪掉 `~/Library/Application Support/MacBatteryCharge`。正常結束會釋放幫手的限制，並恢復程式接管前已記錄的系統上限，不覆蓋使用者或系統後來修改的值。也可以在「設定 → 進階」或選單列右鍵選單選擇「恢復系統控制」，保持軟體唯讀運行；日後如需使用計畫，點擊「重新啟用充電管理」。舊版本未記錄的原始上限無法追溯，可在系統設定裡手動調整。
 
 ## 自己編譯
 
