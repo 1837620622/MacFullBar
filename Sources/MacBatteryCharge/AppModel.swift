@@ -660,8 +660,7 @@ final class AppModel: ObservableObject {
             fail(T("恢复尚未完成，请重试。"))
             return false
         }
-        let hasHelper = helper != nil || HelperInstaller.isInstalled
-            || FileManager.default.fileExists(atPath: HelperInfo.socketPath)
+        let hasHelper = helper != nil || HelperInstaller.hasInstalledResources || adapterMayBeCut
         var helperOK = true
         if hasHelper {
             let status = await Task.detached(priority: .userInitiated) {
