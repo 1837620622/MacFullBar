@@ -108,6 +108,20 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     }
 }
 
+/// Do not remove an installed helper when reset was not confirmed.
+public enum HelperRemovalDecision: Equatable, Sendable {
+    case remove, alreadyAbsent, adapterDisconnected, unconfirmed
+
+    public static func decide(status: HelperStatus?, installedResourcesPresent: Bool, adapterMayBeCut: Bool) -> Self {
+        if let status {
+            if status.adapterEnabled == false { return .adapterDisconnected }
+            return status.controlsReleased ? .remove : .unconfirmed
+        }
+        if adapterMayBeCut { return .adapterDisconnected }
+        return installedResourcesPresent ? .unconfirmed : .alreadyAbsent
+    }
+}
+
 /// 帮手每 10 秒、每次收到指令、睡眠前后都按这个算一遍。纯函数，方便测试。
 public enum HelperPolicy {
     public struct Input: Equatable, Sendable {

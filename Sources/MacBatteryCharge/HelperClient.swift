@@ -76,6 +76,11 @@ enum HelperInstaller {
 
     static var isInstalled: Bool { FileManager.default.fileExists(atPath: HelperInfo.launchDaemonPlist) }
 
+    static var hasInstalledResources: Bool {
+        isInstalled || FileManager.default.fileExists(atPath: HelperInfo.installedBinary)
+            || FileManager.default.fileExists(atPath: HelperInfo.socketPath)
+    }
+
     static func plist(version: String, uid: uid_t) -> String {
         """
         <?xml version="1.0" encoding="UTF-8"?>
@@ -141,16 +146,16 @@ enum HelperInstaller {
     /// 用户会一直以为没插电（直到下次装帮手或重启）。宁可让用户重启后再卸，也不留下这个状态。
     static func uninstall(adapterMayBeCut: Bool) -> Shell.AdminResult {
         let status = HelperClient.send(HelperRequest(cmd: .reset))
-        if status?.adapterEnabled == false {
+        switch HelperRemovalDecision.decide(status: status, installedResourcesPresent: hasInstalledResources,
+                                            adapterMayBeCut: adapterMayBeCut) {
+        case .alreadyAbsent:
+            return .ok
+        case .adapterDisconnected:
             return .failed(T("帮手没有把电源接回来。请重启这台 Mac 之后再卸载。"))
-        }
-        if let status, !status.controlsReleased {
+        case .unconfirmed:
             return .failed(T("放电帮手尚未确认恢复，请重试。"))
+        case .remove:
+            return Shell.runAsAdmin(uninstallScript(), prompt: T("充电上限要卸载放电帮手，并把电源接回来。"))
         }
-        // 帮手没有响应，但上次看到电源是断开的：现在是什么状态不知道，就不删。
-        if status == nil, adapterMayBeCut {
-            return .failed(T("帮手现在没有响应，而上次看到电源是断开的。请重启这台 Mac 之后再卸载。"))
-        }
-        return Shell.runAsAdmin(uninstallScript(), prompt: T("充电上限要卸载放电帮手，并把电源接回来。"))
     }
 }
