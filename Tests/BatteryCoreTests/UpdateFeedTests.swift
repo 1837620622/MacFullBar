@@ -24,4 +24,16 @@ final class UpdateFeedTests: XCTestCase {
         XCTAssertTrue(AppVersion.isNewer(release.version, than: "3.1.0"), "3.1.0 装着的时候要提示 3.1.1")
         XCTAssertFalse(AppVersion.isNewer(release.version, than: "3.1.1"), "已经是最新版就不提示")
     }
+    func testMacFullBarBrandingStillPicksCorrectPackage() throws {
+        let base = "https://github.com/1837620622/MacFullBar/releases/download/v3.3.3/"
+        let assets = ["arm64.dmg", "arm64.pkg", "intel.dmg", "intel.pkg"].map { suffix in
+            let name = "MacFullBar-3.3.3-\(suffix)"
+            return ["name": name, "browser_download_url": base + name]
+        }
+        let json = try JSONSerialization.data(withJSONObject: ["tag_name": "v3.3.3", "assets": assets])
+        let release = try XCTUnwrap(ReleaseInfo.parse(json))
+        XCTAssertEqual(release.package(arm64: true)?.name, "MacFullBar-3.3.3-arm64.pkg")
+        XCTAssertEqual(release.package(arm64: false)?.name, "MacFullBar-3.3.3-intel.pkg")
+    }
+
 }

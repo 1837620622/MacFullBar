@@ -19,8 +19,8 @@
 
 到 [Releases](https://github.com/1837620622/MacFullBar/releases) 下載最新版，按晶片選：
 
-- Apple 晶片：`MacBatteryCharge-<版本>-arm64.dmg` 或 `.pkg`
-- Intel：`MacBatteryCharge-<版本>-intel.dmg` 或 `.pkg`
+- Apple 晶片：`MacFullBar-<版本>-arm64.dmg` 或 `.pkg`
+- Intel：`MacFullBar-<版本>-intel.dmg` 或 `.pkg`
 
 DMG 打開後把「充電上限」拖進「應用程式」；PKG 點兩下，跟著提示裝就好。需要 macOS 13 或更新的系統。
 

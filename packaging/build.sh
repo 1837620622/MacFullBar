@@ -126,7 +126,7 @@ build_app() {
         --distribution "$work/distribution.xml" \
         --package-path "$work" \
         --resources "$resources" \
-        "$ROOT/dist/MacBatteryCharge-${VERSION}-${label}.pkg"
+        "$ROOT/dist/MacFullBar-${VERSION}-${label}.pkg"
 
     # DMG：app、「应用程序」的快捷方式和卷图标。先打成可写的，设好卷图标，再压缩成只读的。
     local dmgstage="$work/dmg"
@@ -143,7 +143,7 @@ build_app() {
     sync
     detach_with_retry "$mnt"
     hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -ov \
-        -o "$ROOT/dist/MacBatteryCharge-${VERSION}-${label}.dmg"
+        -o "$ROOT/dist/MacFullBar-${VERSION}-${label}.dmg"
 
     rm -rf "$work"
     echo "packed $label"
