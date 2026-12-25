@@ -14,6 +14,13 @@ packages=("$dist"/*.pkg)
 images=("$dist"/*.dmg)
 [[ ${#packages[@]} -gt 0 ]] || fail "dist 里没有 PKG"
 [[ ${#images[@]} -gt 0 ]] || fail "dist 里没有 DMG"
+VERSION="$(tr -d '[:space:]' < VERSION)"
+[[ ${#packages[@]} -eq 2 && ${#images[@]} -eq 2 ]] || fail "应当有两份 PKG 和两份 DMG"
+for arch in arm64 intel; do
+    for ext in pkg dmg; do
+        [[ -s "$dist/MacFullBar-${VERSION}-${arch}.${ext}" ]] || fail "缺少 MacFullBar-${VERSION}-${arch}.${ext}"
+    done
+done
 
 for pkg in "${packages[@]}"; do
     name="$(basename "$pkg")"

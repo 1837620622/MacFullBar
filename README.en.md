@@ -19,8 +19,8 @@ This app does one thing: hold the battery at a level you choose, and top it up s
 
 Get the latest build from [Releases](https://github.com/1837620622/MacFullBar/releases) and pick the one for your chip:
 
-- Apple silicon: `MacBatteryCharge-<version>-arm64.dmg` or `.pkg`
-- Intel: `MacBatteryCharge-<version>-intel.dmg` or `.pkg`
+- Apple silicon: `MacFullBar-<version>-arm64.dmg` or `.pkg`
+- Intel: `MacFullBar-<version>-intel.dmg` or `.pkg`
 
 Open the DMG and drag Charge Limit into Applications, or double-click the PKG and follow along. Needs macOS 13 or later.
 
