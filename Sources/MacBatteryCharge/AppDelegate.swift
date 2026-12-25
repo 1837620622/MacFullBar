@@ -80,7 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         Task { @MainActor in
             let ok = await model.releaseControlForQuit()
             once.run {
-                if !ok { self.showPopover() }
+                if !ok {
+                    self.model.cancelPendingRelaunch()
+                    self.showPopover()
+                }
                 NSApp.reply(toApplicationShouldTerminate: ok)
             }
         }
@@ -88,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             try? await Task.sleep(for: .seconds(12))
             once.run {
                 self.model.cancelQuitAfterRestoreTimeout()
+                self.model.cancelPendingRelaunch()
                 self.showPopover()
                 NSApp.reply(toApplicationShouldTerminate: false)
             }
@@ -99,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         model.saveNow()
         model.flushRecords()
         Log.endSession()
+        model.finishPendingRelaunch()
     }
 
     @objc private func showFromOtherProcess(_ notification: Notification) {

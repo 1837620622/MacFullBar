@@ -98,6 +98,14 @@ public struct HelperStatus: Codable, Equatable, Sendable {
 
     /// 正在接着电源用电池。
     public var discharging: Bool { adapterEnabled == false && external }
+
+    /// A reset must release all supported controls, not merely reconnect the adapter.
+    public var controlsReleased: Bool {
+        limit == nil && dischargeTo == nil && leaseRemaining == 0 && error == nil
+            && adapterEnabled != false && chargingEnabled != false
+            && (!adapterControl || adapterEnabled == true)
+            && (chargeControl != .direct || chargingEnabled == true)
+    }
 }
 
 /// 帮手每 10 秒、每次收到指令、睡眠前后都按这个算一遍。纯函数，方便测试。
