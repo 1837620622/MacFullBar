@@ -206,15 +206,24 @@ func evaluate() {
 }
 
 func resetAll() {
-    if lowPowerOwned { setLowPower(false) }
+    // Preserve failures from any individual restore step instead of letting a later
+    // successful operation erase the error or retaining an unrelated stale error.
+    var errors: [String] = []
+    func step(_ action: () -> Void) {
+        lastError = nil
+        action()
+        if let error = lastError { errors.append(error) }
+    }
+    if lowPowerOwned { step { setLowPower(false) } }
     lowPowerLeaseUntil = .distantPast
     limit = nil
     dischargeTo = nil
     resumeAt = nil
     leaseUntil = .distantPast
-    setAdapter(true)
-    setCharging(true)
-    setCeiling(100)
+    step { setAdapter(true) }
+    step { setCharging(true) }
+    step { setCeiling(100) }
+    lastError = errors.isEmpty ? nil : errors.joined(separator: "; ")
 }
 
 func status() -> HelperStatus {

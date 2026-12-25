@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// `--selftest-menubar 报告路径`：CI 用。有这个就不自动开窗口，改成模拟点击菜单栏图标，把结果写进报告后退出。
     var selfTestReport: URL?
     private var selfTestLines: [String] = []
+    private var quitInProgress = false
+    private var quitApproved = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let background = LaunchContext.isBackgroundLaunch()
@@ -72,26 +74,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return true
     }
 
-    /// 退出前要把电源接回来。这一步交给帮手，不在主线程上等：帮手卡住时，界面不能跟着卡死，
-    /// 最多等 1.5 秒就照样退出，帮手的租约到期会自己接回电源。
+    /// Restore both the native limit and the privileged helper before normal termination.
+    /// An unconfirmed restore cancels quitting rather than falsely claiming it succeeded.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard model.needsHelperRelease else { return .terminateNow }
+        if quitApproved || !model.needsControlRelease { return .terminateNow }
+        guard !quitInProgress else { return .terminateCancel }
+        quitInProgress = true
         let once = ReplyOnce()
+        // Return to the normal event loop before awaiting restoration. AppKit's
+        // deferred termination modal loop can stall MainActor work.
         Task { @MainActor in
-            await model.releaseHelperForQuit()
-            once.run { NSApp.reply(toApplicationShouldTerminate: true) }
+            let ok = await model.releaseControlForQuit()
+            self.quitInProgress = false
+            once.run {
+                if ok {
+                    self.quitApproved = true
+                    sender.terminate(nil)
+                } else {
+                    self.model.cancelPendingRelaunch()
+                    self.showPopover()
+                }
+            }
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1500))
-            once.run { NSApp.reply(toApplicationShouldTerminate: true) }
+            try? await Task.sleep(for: .seconds(12))
+            once.run {
+                self.model.cancelQuitAfterRestoreTimeout()
+                self.model.cancelPendingRelaunch()
+                self.showPopover()
+            }
         }
-        return .terminateLater
+        return .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         model.saveNow()
         model.flushRecords()
         Log.endSession()
+        model.finishPendingRelaunch()
     }
 
     @objc private func showFromOtherProcess(_ notification: Notification) {
@@ -153,6 +173,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         topUp.isEnabled = model.topUpAvailable
         let apply = menu.addItem(withTitle: T("立即应用"), action: #selector(applyFromMenu), keyEquivalent: "")
         apply.target = self
+        apply.isEnabled = !model.systemControlPaused && !model.restoringControl
+        let restore = menu.addItem(withTitle: T("恢复系统控制"), action: #selector(restoreControl), keyEquivalent: "")
+        restore.target = self
+        restore.isEnabled = !model.restoringControl
+        if model.systemControlPaused {
+            let resume = menu.addItem(withTitle: T("重新启用充电管理"), action: #selector(resumeControl), keyEquivalent: "")
+            resume.target = self
+            resume.isEnabled = !model.restoringControl
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: T("关于充电上限"), action: #selector(showAbout), keyEquivalent: "").target = self
         let restart = menu.addItem(withTitle: T("重新打开充电上限"), action: #selector(restartApp), keyEquivalent: "")
@@ -167,6 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func restartApp() { model.restartApp() }
     @objc private func toggleTopUp() { model.toggleTopUp() }
     @objc private func applyFromMenu() { model.applyNow() }
+    @objc private func restoreControl() { model.restoreSystemControl(); showPopover() }
+    @objc private func resumeControl() { model.resumeChargeControl(); showPopover() }
 
     /// 系统自带的“关于”面板，写上作者和项目地址。
     @objc private func showAbout() {

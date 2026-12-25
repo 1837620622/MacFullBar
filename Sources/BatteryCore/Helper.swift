@@ -98,6 +98,28 @@ public struct HelperStatus: Codable, Equatable, Sendable {
 
     /// 正在接着电源用电池。
     public var discharging: Bool { adapterEnabled == false && external }
+
+    /// A reset must release all supported controls, not merely reconnect the adapter.
+    public var controlsReleased: Bool {
+        limit == nil && dischargeTo == nil && leaseRemaining == 0 && error == nil
+            && adapterEnabled != false && chargingEnabled != false
+            && (!adapterControl || adapterEnabled == true)
+            && (chargeControl != .direct || chargingEnabled == true)
+    }
+}
+
+/// Do not remove an installed helper when reset was not confirmed.
+public enum HelperRemovalDecision: Equatable, Sendable {
+    case remove, alreadyAbsent, adapterDisconnected, unconfirmed
+
+    public static func decide(status: HelperStatus?, installedResourcesPresent: Bool, adapterMayBeCut: Bool) -> Self {
+        if let status {
+            if status.adapterEnabled == false { return .adapterDisconnected }
+            return status.controlsReleased ? .remove : .unconfirmed
+        }
+        if adapterMayBeCut { return .adapterDisconnected }
+        return installedResourcesPresent ? .unconfirmed : .alreadyAbsent
+    }
 }
 
 /// 帮手每 10 秒、每次收到指令、睡眠前后都按这个算一遍。纯函数，方便测试。

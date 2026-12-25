@@ -144,6 +144,48 @@ final class DischargeTests: XCTestCase {
         XCTAssertEqual(HelperStatus.decode(HelperCoding.line(status).dropLast()), status)
     }
 
+    func testHelperResetMustConfirmAllControlsReleased() {
+        var status = HelperStatus(version: "3.3.3", adapterControl: true, chargeControl: .direct,
+                                  adapterEnabled: true, chargingEnabled: true)
+        XCTAssertTrue(status.controlsReleased)
+        status.chargingEnabled = false
+        XCTAssertFalse(status.controlsReleased)
+        status.chargingEnabled = nil
+        XCTAssertFalse(status.controlsReleased)
+        status.chargingEnabled = true
+        status.adapterEnabled = nil
+        XCTAssertFalse(status.controlsReleased)
+        status.adapterEnabled = true
+        status.limit = 80
+        XCTAssertFalse(status.controlsReleased)
+        status.limit = nil
+        status.leaseRemaining = 10
+        XCTAssertFalse(status.controlsReleased)
+        status.leaseRemaining = 0
+        status.error = "reset failed"
+        XCTAssertFalse(status.controlsReleased)
+        XCTAssertTrue(HelperStatus(version: "3.3.3", adapterControl: false, chargeControl: .system).controlsReleased)
+    }
+
+    func testUninstallDistinguishesUnresponsiveFromAbsentHelper() {
+        XCTAssertEqual(HelperRemovalDecision.decide(status: nil, installedResourcesPresent: true,
+                                                    adapterMayBeCut: false), .unconfirmed)
+        XCTAssertEqual(HelperRemovalDecision.decide(status: nil, installedResourcesPresent: false,
+                                                    adapterMayBeCut: false), .alreadyAbsent)
+        XCTAssertEqual(HelperRemovalDecision.decide(status: nil, installedResourcesPresent: false,
+                                                    adapterMayBeCut: true), .adapterDisconnected)
+        var status = HelperStatus(version: "3.3.3", adapterControl: true, chargeControl: .direct,
+                                  adapterEnabled: true, chargingEnabled: true)
+        XCTAssertEqual(HelperRemovalDecision.decide(status: status, installedResourcesPresent: true,
+                                                    adapterMayBeCut: true), .remove)
+        status.chargingEnabled = false
+        XCTAssertEqual(HelperRemovalDecision.decide(status: status, installedResourcesPresent: true,
+                                                    adapterMayBeCut: false), .unconfirmed)
+        status.adapterEnabled = false
+        XCTAssertEqual(HelperRemovalDecision.decide(status: status, installedResourcesPresent: true,
+                                                    adapterMayBeCut: false), .adapterDisconnected)
+    }
+
     // MARK: 设置
 
     func testIntervalDischargeRoundTripAndLegacy() throws {

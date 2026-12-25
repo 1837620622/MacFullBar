@@ -19,8 +19,8 @@ This app does one thing: hold the battery at a level you choose, and top it up s
 
 Get the latest build from [Releases](https://github.com/1837620622/MacFullBar/releases) and pick the one for your chip:
 
-- Apple silicon: `MacBatteryCharge-<version>-arm64.dmg` or `.pkg`
-- Intel: `MacBatteryCharge-<version>-intel.dmg` or `.pkg`
+- Apple silicon: `MacFullBar-<version>-arm64.dmg` or `.pkg`
+- Intel: `MacFullBar-<version>-intel.dmg` or `.pkg`
 
 Open the DMG and drag Charge Limit into Applications, or double-click the PKG and follow along. Needs macOS 13 or later.
 
@@ -85,7 +85,7 @@ Settings and history live in `~/Library/Application Support/MacBatteryCharge`. "
 
 ## Uninstall
 
-If you installed the discharge helper, remove it first in Settings → Advanced. Then turn off "Open at login", choose "Quit Charge Limit" from the power button in the top-right corner, and drag Charge Limit from Applications to the Trash. To delete its records too, remove `~/Library/Application Support/MacBatteryCharge`. The system charge limit stays at the last value the app set; if System Settings has a charge limit option on your Mac, you can set it back to 100% there.
+If you installed the discharge helper, remove it first in Settings → Advanced. Then turn off "Open at login", choose "Quit Charge Limit" from the power button in the top-right corner, and drag Charge Limit from Applications to the Trash. To delete its records too, remove `~/Library/Application Support/MacBatteryCharge`. On normal quit, the app releases helper limits and restores the known previous native charge limit without overwriting later changes. Choose Restore system control in Settings → Advanced or the menu bar context menu to leave the app running without automatic writes; Resume charge management reenables your plan. A previous limit not recorded by older versions cannot be reconstructed; adjust it in System Settings.
 
 ## Building
 

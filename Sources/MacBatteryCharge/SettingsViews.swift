@@ -105,7 +105,17 @@ struct SettingsView: View {
                 }
 
                 Section(T("高级")) {
+                    Text(model.systemControlPaused ? T("由 macOS 管理充电") : T("退出时自动恢复系统控制。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button(T("恢复系统控制")) { model.restoreSystemControl() }
+                        .disabled(model.restoringControl)
+                    if model.systemControlPaused {
+                        Button(T("重新启用充电管理")) { model.resumeChargeControl() }
+                            .disabled(model.restoringControl)
+                    }
                     helperRow
+                        .disabled(model.restoringControl)
                     Toggle(T("今天不放电"), isOn: Binding(
                         get: { model.dischargeOffToday },
                         set: { _ in model.toggleDischargeOffToday() }
@@ -157,7 +167,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button(T("安装放电帮手")) { model.installHelper() }
-                    .disabled(model.helperBusy)
+                    .disabled(model.helperBusy || model.systemControlPaused || model.restoringControl)
             }
             if model.helperOutdated {
                 Text(T("放电帮手是旧版本：放电和低电量模式要重新安装一次。充电上限不受影响。"))

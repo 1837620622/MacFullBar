@@ -163,7 +163,8 @@ enum Installation {
         let script = """
         i=0
         while /bin/kill -0 "$0" 2>/dev/null && [ "$i" -lt 150 ]; do /bin/sleep 0.1; i=$((i + 1)); done
-        /bin/kill -0 "$0" 2>/dev/null && /bin/kill -9 "$0"
+        # If the old process remains alive, normal termination did not complete. Never force it to quit.
+        if /bin/kill -0 "$0" 2>/dev/null; then exit 1; fi
         if [ "$2" = background ]; then /usr/bin/open "$1" --args --background; else /usr/bin/open "$1"; fi
         """
         let process = Process()
