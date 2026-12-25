@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// `--selftest-menubar 报告路径`：CI 用。有这个就不自动开窗口，改成模拟点击菜单栏图标，把结果写进报告后退出。
     var selfTestReport: URL?
     private var selfTestLines: [String] = []
+    private var quitInProgress = false
+    private var quitApproved = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let background = LaunchContext.isBackgroundLaunch()
@@ -75,16 +77,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Restore both the native limit and the privileged helper before normal termination.
     /// An unconfirmed restore cancels quitting rather than falsely claiming it succeeded.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard model.needsControlRelease else { return .terminateNow }
+        if quitApproved || !model.needsControlRelease { return .terminateNow }
+        guard !quitInProgress else { return .terminateCancel }
+        quitInProgress = true
         let once = ReplyOnce()
+        // Return to the normal event loop before awaiting restoration. AppKit's
+        // deferred termination modal loop can stall MainActor work.
         Task { @MainActor in
             let ok = await model.releaseControlForQuit()
+            self.quitInProgress = false
             once.run {
-                if !ok {
+                if ok {
+                    self.quitApproved = true
+                    sender.terminate(nil)
+                } else {
                     self.model.cancelPendingRelaunch()
                     self.showPopover()
                 }
-                NSApp.reply(toApplicationShouldTerminate: ok)
             }
         }
         Task { @MainActor in
@@ -93,10 +102,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.model.cancelQuitAfterRestoreTimeout()
                 self.model.cancelPendingRelaunch()
                 self.showPopover()
-                NSApp.reply(toApplicationShouldTerminate: false)
             }
         }
-        return .terminateLater
+        return .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
